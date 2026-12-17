@@ -79,7 +79,7 @@ func (e *UserEnterChatroomWithBotEvent) String() string {
 
 // MessageFromBotSubscriberEvent is sent when a bot user sends a 1-on-1 message (include thread messages).
 // API doc: https://open.seatalk.io/docs/event_message_received_from_bot_subscriber
-// Plain text, image, file, video, and combined forwarded message types are supported in this event.
+// Plain text, media text, image, file, video, and combined forwarded message types are supported in this event.
 //
 // Images, files and videos sent to bots can be downloaded with the URL starting with https://openapi.seatalk.io/messaging/v2/file/.
 // For more information, please refer to [this document](https://open.seatalk.io/docs/Introduction-to-Received-Message-Types).
@@ -105,9 +105,10 @@ type MessageFromBotSubscriberEvent struct {
 		// The ID of the thread this message belongs to.
 		ThreadID string `json:"thread_id"`
 		// The message type.
-		// Allowed tags: "text", "image", "file", "video", "combined_forwarded_chat_history"
+		// Allowed tags: "text", "media_text", "image", "file", "video", "combined_forwarded_chat_history"
 		// For more details on supported message types for bots, refer to [this document](https://open.seatalk.io/docs/introduction-to-received-message-types).
-		Tag string `json:"tag"`
+		Tag       string     `json:"tag"`
+		MediaText *MediaText `json:"media_text,omitempty"`
 		// The text message object
 		Text struct {
 			// The text message content
@@ -186,7 +187,8 @@ type NewMentionedMessageReceivedFromGroupChatEvent struct {
 		// The time when the message was sent
 		MessageSentTime int64 `json:"message_sent_time"`
 		// The type of the message.
-		Tag string `json:"tag"`
+		Tag       string     `json:"tag"`
+		MediaText *MediaText `json:"media_text,omitempty"`
 		// The text object
 		Text struct {
 			// Message content in the plain text format
@@ -237,8 +239,9 @@ type NewMessageReceivedFromGroupChatEvent struct {
 			Email        string `json:"email"`
 			SenderType   int    `json:"sender_type"`
 		} `json:"sender"`
-		MessageSentTime int64  `json:"message_sent_time"`
-		Tag             string `json:"tag"`
+		MessageSentTime int64      `json:"message_sent_time"`
+		Tag             string     `json:"tag"`
+		MediaText       *MediaText `json:"media_text,omitempty"`
 		Text            struct {
 			PlainText     string `json:"plain_text"`
 			MentionedList []struct {
@@ -329,9 +332,10 @@ type NewMessageReceivedFromThreadEvent struct {
 		// The time when the message is sent.
 		MessageSentTime int64 `json:"message_sent_time"`
 		// The message type.
-		// Allowed tags: "text", "combined_forwarded_chat_history", "image", "file", "video"
+		// Allowed tags: "text", "media_text", "combined_forwarded_chat_history", "image", "file", "video"
 		// For more details on supported message types for bots, refer to [this document](https://open.seatalk.io/docs/introduction-to-received-message-types).
-		Tag string `json:"tag"`
+		Tag       string     `json:"tag"`
+		MediaText *MediaText `json:"media_text,omitempty"`
 		// The text message object
 		Text struct {
 			// The text message content
@@ -542,4 +546,21 @@ func VerificationResponse(e *VerificationEvent) map[string]string {
 	return map[string]string{
 		"seatalk_challenge": e.SeatalkChallenge,
 	}
+}
+
+// MediaText carries a private or group caption and ordered download URLs.
+type MediaText struct {
+	Caption   MediaCaption `json:"caption"`
+	MediaList []MediaItem  `json:"media_list"`
+}
+
+type MediaCaption struct {
+	Content       string            `json:"content,omitempty"`
+	PlainText     string            `json:"plain_text,omitempty"`
+	MentionedList []MentionedEntity `json:"mentioned_list,omitempty"`
+}
+
+type MediaItem struct {
+	Type    string `json:"type"`
+	Content string `json:"content"`
 }

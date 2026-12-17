@@ -1066,6 +1066,7 @@ func (a *SeaTalkAgentAdapter) normalizeThreadHistoryMessage(
 		message.Tag,
 		textContent,
 		imageURL,
+		message.MediaText,
 		message.InteractiveMessage,
 	)
 	if !ok {
@@ -1113,14 +1114,18 @@ func (a *SeaTalkAgentAdapter) normalizeThreadHistoryMessage(
 			history.FilePaths = []string{filePath}
 		}
 	}
-	if videoURL := threadBinaryURL(message.Video); videoURL != "" && responder != nil && responder.client != nil {
+	for _, video := range messageVideos(message.Tag, message.MediaText, threadBinaryURL(message.Video)) {
+		if responder == nil || responder.client == nil {
+			break
+		}
+		videoURL := video.URL
 		videoPath, err := responder.PrepareFile(ctx, videoURL, "", "thread history video")
 		if err != nil {
 			return agent.InboundMessage{}, false, err
 		}
 		if videoPath != "" {
-			history.VideoPath = videoPath
-			history.VideoPaths = []string{videoPath}
+			history.VideoPath = cmp.Or(history.VideoPath, videoPath)
+			history.VideoPaths = append(history.VideoPaths, videoPath)
 		}
 	}
 	if err := hydrateForwardedReferencedMessages(history.ForwardedMessages); err != nil {
@@ -1909,13 +1914,36 @@ func normalizeQuotedMessage(ctx context.Context, responder *SeaTalkResponder, me
 		referenced.Kind = agent.MessageKindForwarded
 		referenced.ForwardedMessages = forwardedMessages
 		return referenced, nil
-	case "interactive_message":
-		summary := summarizeInteractiveMessage(message.InteractiveMessage)
-		imageURLs := seatalk.ExtractInteractiveImageURLs(message.InteractiveMessage)
+	case "interactive_message", "media_text":
+		var imageURLs []string
+		if message.Tag == "media_text" {
+			var ok bool
+			referenced.Kind, referenced.Text, imageURLs, ok = normalizeMediaText(message.MediaText)
+			if !ok {
+				return nil, nil
+			}
+			for _, video := range messageVideos(message.Tag, message.MediaText, "") {
+				if responder == nil || responder.client == nil {
+					break
+				}
+				path, err := responder.PrepareFile(ctx, video.URL, "", "quoted video")
+				if err != nil {
+					return nil, err
+				}
+				if path != "" {
+					referenced.VideoPath = cmp.Or(referenced.VideoPath, path)
+					referenced.VideoPaths = append(referenced.VideoPaths, path)
+				}
+			}
+		} else {
+			referenced.Kind = agent.MessageKindInteractiveCard
+			referenced.Text = summarizeInteractiveMessage(message.InteractiveMessage)
+			imageURLs = seatalk.ExtractInteractiveImageURLs(message.InteractiveMessage)
+		}
 		imagePaths := make([]string, 0, len(imageURLs))
 		if responder != nil && responder.client != nil {
 			for _, imageURL := range imageURLs {
-				imagePath, err := responder.PrepareImage(ctx, imageURL, "quoted interactive image")
+				imagePath, err := responder.PrepareImage(ctx, imageURL, "quoted image")
 				if err != nil {
 					return nil, err
 				}
@@ -1924,8 +1952,7 @@ func normalizeQuotedMessage(ctx context.Context, responder *SeaTalkResponder, me
 				}
 			}
 		}
-		referenced.Kind = agent.MessageKindInteractiveCard
-		referenced.Text = summary
+
 		referenced.ImagePaths = imagePaths
 		if len(imagePaths) > 0 {
 			referenced.ImagePath = imagePaths[0]

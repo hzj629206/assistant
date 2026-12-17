@@ -356,6 +356,7 @@ type PrivateThreadMessage struct {
 	Text *ThreadTextMessage `json:"text"`
 	// CombinedForwardedChatHistory is the combined forwarded message payload when present.
 	CombinedForwardedChatHistory *CombinedForwardedChatHistoryMessage `json:"combined_forwarded_chat_history"`
+	MediaText                    *MediaText                           `json:"media_text,omitempty"`
 	// Image is the image payload when Tag is "image".
 	Image *ThreadBinaryMessage `json:"image"`
 	// File is the file payload when Tag is "file".
@@ -526,6 +527,7 @@ type getMessageResponse struct {
 	Text *ThreadTextMessage `json:"text"`
 	// CombinedForwardedChatHistory is the combined forwarded message payload when present.
 	CombinedForwardedChatHistory *CombinedForwardedChatHistoryMessage `json:"combined_forwarded_chat_history"`
+	MediaText                    *MediaText                           `json:"media_text,omitempty"`
 	// Image is the image payload when Tag is "image".
 	Image *ThreadBinaryMessage `json:"image"`
 	// File is the file payload when Tag is "file".
@@ -1171,6 +1173,7 @@ func (c *Client) GetMessage(ctx context.Context, messageID string) (GetMessageRe
 		Text:                         apiResp.Text,
 		CombinedForwardedChatHistory: apiResp.CombinedForwardedChatHistory,
 		Image:                        apiResp.Image,
+		MediaText:                    apiResp.MediaText,
 		File:                         apiResp.File,
 		Video:                        apiResp.Video,
 		InteractiveMessage:           apiResp.InteractiveMessage,

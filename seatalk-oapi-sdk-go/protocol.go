@@ -37,6 +37,7 @@ const (
 	MessageTagText                         = "text"
 	MessageTagCombinedForwardedChatHistory = "combined_forwarded_chat_history"
 	MessageTagInteractiveMessage           = "interactive_message"
+	MessageTagMediaText                    = "media_text"
 	MessageTagImage                        = "image"
 	MessageTagFile                         = "file"
 	MessageTagVideo                        = "video"
@@ -121,6 +122,7 @@ type MessageFromBotSubscriberEventDetail struct {
 }
 
 type BotSubscriberMessage struct {
+	MediaText                    *MediaTextMessage[TextMessage]          `json:"media_text,omitempty"`
 	MessageID                    string                                  `json:"message_id"`
 	QuotedMessageID              string                                  `json:"quoted_message_id"`
 	Tag                          string                                  `json:"tag"`
@@ -150,6 +152,7 @@ type SingleChatCombinedForwardedChatHistory struct {
 }
 
 type SingleChatForwardedMessage struct {
+	MediaText                    *MediaTextMessage[TextMessage]          `json:"media_text,omitempty"`
 	Tag                          string                                  `json:"tag"`
 	Sender                       *SenderBrief                            `json:"sender,omitempty"`
 	MessageSentTime              int64                                   `json:"message_sent_time"`
@@ -197,22 +200,23 @@ type NewMessageReceivedFromGroupChatEventData struct {
 }
 
 type GroupChatMessage struct {
-	MessageID                    string                                 `json:"message_id"`
-	QuotedMessageID              string                                 `json:"quoted_message_id"`
-	ThreadID                     string                                 `json:"thread_id"`
-	Sender                       SenderBrief                            `json:"sender"`
-	MessageSentTime              int64                                  `json:"message_sent_time"`
-	Tag                          string                                 `json:"tag"`
-	Text                         *GroupChatMessageText                  `json:"text,omitempty"`
-	InteractiveMessage           *GroupChatInteractiveMessage           `json:"interactive_message,omitempty"`
-	Image                        *MessageImage                          `json:"image,omitempty"`
-	Video                        *MessageVideo                          `json:"video,omitempty"`
-	File                         *MessageFile                           `json:"file,omitempty"`
-	CombinedForwardedChatHistory *GroupChatCombinedForwardedChatHistory `json:"combined_forwarded_chat_history,omitempty"`
-	ChangeMembers                *MessageChangeMembers                  `json:"change_members,omitempty"`
-	RecallMsgs                   *MessageRecallMsgs                     `json:"recall_msgs,omitempty"`
-	GroupRemoved                 *MessageGroupRemoved                   `json:"group_removed,omitempty"`
-	Edit                         *MessageEdit                           `json:"edit,omitempty"`
+	MediaText                    *MediaTextMessage[GroupChatMessageText] `json:"media_text,omitempty"`
+	MessageID                    string                                  `json:"message_id"`
+	QuotedMessageID              string                                  `json:"quoted_message_id"`
+	ThreadID                     string                                  `json:"thread_id"`
+	Sender                       SenderBrief                             `json:"sender"`
+	MessageSentTime              int64                                   `json:"message_sent_time"`
+	Tag                          string                                  `json:"tag"`
+	Text                         *GroupChatMessageText                   `json:"text,omitempty"`
+	InteractiveMessage           *GroupChatInteractiveMessage            `json:"interactive_message,omitempty"`
+	Image                        *MessageImage                           `json:"image,omitempty"`
+	Video                        *MessageVideo                           `json:"video,omitempty"`
+	File                         *MessageFile                            `json:"file,omitempty"`
+	CombinedForwardedChatHistory *GroupChatCombinedForwardedChatHistory  `json:"combined_forwarded_chat_history,omitempty"`
+	ChangeMembers                *MessageChangeMembers                   `json:"change_members,omitempty"`
+	RecallMsgs                   *MessageRecallMsgs                      `json:"recall_msgs,omitempty"`
+	GroupRemoved                 *MessageGroupRemoved                    `json:"group_removed,omitempty"`
+	Edit                         *MessageEdit                            `json:"edit,omitempty"`
 }
 
 type SenderBrief struct {
@@ -283,14 +287,15 @@ type GroupChatCombinedForwardedChatHistory struct {
 }
 
 type GroupChatForwardedMessage struct {
-	Tag                          string                                 `json:"tag"`
-	Sender                       *SenderBrief                           `json:"sender,omitempty"`
-	MessageSentTime              int64                                  `json:"message_sent_time"`
-	Text                         *GroupChatMessageText                  `json:"text,omitempty"`
-	Image                        *MessageImage                          `json:"image,omitempty"`
-	Video                        *MessageVideo                          `json:"video,omitempty"`
-	File                         *MessageFile                           `json:"file,omitempty"`
-	CombinedForwardedChatHistory *GroupChatCombinedForwardedChatHistory `json:"combined_forwarded_chat_history,omitempty"`
+	MediaText                    *MediaTextMessage[GroupChatMessageText] `json:"media_text,omitempty"`
+	Tag                          string                                  `json:"tag"`
+	Sender                       *SenderBrief                            `json:"sender,omitempty"`
+	MessageSentTime              int64                                   `json:"message_sent_time"`
+	Text                         *GroupChatMessageText                   `json:"text,omitempty"`
+	Image                        *MessageImage                           `json:"image,omitempty"`
+	Video                        *MessageVideo                           `json:"video,omitempty"`
+	File                         *MessageFile                            `json:"file,omitempty"`
+	CombinedForwardedChatHistory *GroupChatCombinedForwardedChatHistory  `json:"combined_forwarded_chat_history,omitempty"`
 }
 
 type MessageChangeMembers struct {
@@ -455,4 +460,15 @@ func (e *KickError) Error() string {
 		return "kicked"
 	}
 	return "kicked: " + e.Message
+}
+
+// MediaTextMessage uses the same caption format as text in the enclosing chat.
+type MediaTextMessage[T TextMessage | GroupChatMessageText] struct {
+	Caption   T           `json:"caption"`
+	MediaList []MediaItem `json:"media_list"`
+}
+
+type MediaItem struct {
+	Type    string `json:"type"`
+	Content string `json:"content"`
 }

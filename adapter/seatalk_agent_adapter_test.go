@@ -2566,40 +2566,11 @@ func TestProcessEventPrivateMessageTypingUsesSecondTimestamp(t *testing.T) {
 	}()
 
 	req := seatalk.EventRequest{EventID: "evt-private-seconds-1", Timestamp: time.Now().Unix()}
-	event := &seatalk.MessageFromBotSubscriberEvent{
-		EmployeeCode: "e_1",
-		Message: struct {
-			MessageID       string "json:\"message_id\""
-			QuotedMessageID string "json:\"quoted_message_id\""
-			ThreadID        string "json:\"thread_id\""
-			Tag             string "json:\"tag\""
-			Text            struct {
-				Content        string "json:\"content\""
-				LastEditedTime int64  "json:\"last_edited_time\""
-			} "json:\"text\""
-			Image struct {
-				Content string "json:\"content\""
-			} "json:\"image\""
-			File struct {
-				Content  string "json:\"content\""
-				Filename string "json:\"filename\""
-			} "json:\"file\""
-			Video struct {
-				Content string "json:\"content\""
-			} "json:\"video\""
-			CombinedForwardedChatHistory *seatalk.CombinedForwardedChatHistoryMessage "json:\"combined_forwarded_chat_history\""
-		}{
-			MessageID: "msg-1",
-			ThreadID:  "thread-1",
-			Tag:       "text",
-			Text: struct {
-				Content        string "json:\"content\""
-				LastEditedTime int64  "json:\"last_edited_time\""
-			}{
-				Content: "hello",
-			},
-		},
-	}
+	event := &seatalk.MessageFromBotSubscriberEvent{EmployeeCode: "e_1"}
+	event.Message.MessageID = "msg-1"
+	event.Message.ThreadID = "thread-1"
+	event.Message.Tag = "text"
+	event.Message.Text.Content = "hello"
 
 	if _, err := seaTalkAdapter.ProcessEvent(context.Background(), req, event); err != nil {
 		t.Fatalf("process event failed: %v", err)
@@ -3832,5 +3803,73 @@ func TestSeaTalkMessageNormalizationPreservesIdentifiers(t *testing.T) {
 	})
 	if !ok || forwarded.message.MessageID != "forwarded-1" {
 		t.Fatalf("unexpected forwarded message: %+v", forwarded)
+	}
+}
+
+func TestMediaTextRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		name, caption string
+		sdk           any
+		callback      seatalk.Event
+	}{
+		{"private", `{"content":"hello"}`, &seatalkoapisdk.MessageFromBotSubscriberEventDetail{}, &seatalk.MessageFromBotSubscriberEvent{}},
+		{"mention", `{"plain_text":"hello @Bot","mentioned_list":[{"username":"Bot","seatalk_id":"42"}]}`,
+			&seatalkoapisdk.NewMentionedMessageReceivedFromGroupChatEventData{}, &seatalk.NewMentionedMessageReceivedFromGroupChatEvent{}},
+		{"thread", `{"plain_text":""}`, &seatalkoapisdk.NewMessageReceivedFromThreadEventData{}, &seatalk.NewMessageReceivedFromThreadEvent{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := []byte(`{"group_id":"g","employee_code":"e","message":{"thread_id":"t","tag":"media_text",
+ "media_text":{"caption":` + tc.caption + `,"media_list":[
+ {"type":"image","content":"https://example.org/file?seq=1"},
+ {"type":"video","content":"https://example.org/file?seq=2"},
+ {"type":"image","content":"https://example.org/file?seq=3"}]}}}`)
+			if err := json.Unmarshal(data, tc.sdk); err != nil {
+				t.Fatal(err)
+			}
+			ws, err := json.Marshal(tc.sdk)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, payload := range [][]byte{ws, data} {
+				if err := json.Unmarshal(payload, tc.callback); err != nil {
+					t.Fatal(err)
+				}
+				route, ok, err := (seaTalkRouter{}).Route(seatalk.EventRequest{}, tc.callback)
+				if err != nil || !ok || route.message.Kind != agent.MessageKindMixed ||
+					!slices.Equal(route.imageURLs, []string{"https://example.org/file?seq=1", "https://example.org/file?seq=3"}) ||
+					len(route.videoAttachments) != 1 || route.videoAttachments[0].URL != "https://example.org/file?seq=2" {
+					t.Fatalf("unexpected route %+v, err=%v", route, err)
+				}
+				if tc.name == "private" && route.message.Text != "hello" || tc.name == "mention" && !strings.Contains(route.message.Text, "42") {
+					t.Fatalf("unexpected caption %q", route.message.Text)
+				}
+			}
+		})
+	}
+}
+
+func TestMediaTextContext(t *testing.T) {
+	const payload = `{"tag":"media_text","media_text":{"caption":{"plain_text":"context"},
+ "media_list":[{"type":"video","content":"file?seq=1"},{"type":"image","content":"file?seq=2"}]}}`
+	var message seatalk.GetMessageResult
+	if err := json.Unmarshal([]byte(payload), &message); err != nil {
+		t.Fatal(err)
+	}
+	quoted, err := normalizeQuotedMessage(t.Context(), nil, message)
+	if err != nil || quoted == nil || quoted.Text != "context" || quoted.Kind != agent.MessageKindMixed {
+		t.Fatalf("quoted = %+v, err = %v", quoted, err)
+	}
+	history, ok, err := new(SeaTalkAgentAdapter).normalizeThreadHistoryMessage(t.Context(), nil, "thread", message)
+	if err != nil || !ok || history.Text != "context" || history.Kind != agent.MessageKindMixed {
+		t.Fatalf("history = %+v, err = %v", history, err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(payload), &raw); err != nil {
+		t.Fatal(err)
+	}
+	draft, ok := normalizeForwardedMessageMap(raw)
+	if !ok || draft.message.Text != "context" || !slices.Equal(draft.imageURLs, []string{"file?seq=2"}) ||
+		len(draft.videoAttachments) != 1 || draft.videoAttachments[0].URL != "file?seq=1" {
+		t.Fatalf("forwarded = %+v", draft)
 	}
 }

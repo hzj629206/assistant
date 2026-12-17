@@ -92,6 +92,7 @@ func routePrivateMessage(req seatalk.EventRequest, event *seatalk.MessageFromBot
 		event.Message.Tag,
 		event.Message.Text.Content,
 		event.Message.Image.Content,
+		event.Message.MediaText,
 		nil,
 	)
 	if !ok {
@@ -115,7 +116,7 @@ func routePrivateMessage(req seatalk.EventRequest, event *seatalk.MessageFromBot
 		},
 		imageURLs:        imageURLs,
 		fileAttachments:  fileAttachmentsFromURL(event.Message.File.Content, event.Message.File.Filename),
-		videoAttachments: fileAttachmentsFromURL(event.Message.Video.Content, ""),
+		videoAttachments: messageVideos(event.Message.Tag, event.Message.MediaText, event.Message.Video.Content),
 		forwardedHistory: event.Message.CombinedForwardedChatHistory,
 		quotedMessageID:  event.Message.QuotedMessageID,
 		replyTarget: seaTalkReplyTarget{
@@ -138,6 +139,8 @@ func routeMentionedGroupMessage(req seatalk.EventRequest, event *seatalk.NewMent
 	)
 
 	switch event.Message.Tag {
+	case "media_text":
+		kind, text, imageURLs, ok = normalizeMediaText(event.Message.MediaText)
 	case "text":
 		mentioned := make([]seatalk.MentionedEntity, 0, len(event.Message.Text.MentionedList))
 		for _, entry := range event.Message.Text.MentionedList {
@@ -184,8 +187,9 @@ func routeMentionedGroupMessage(req seatalk.EventRequest, event *seatalk.NewMent
 			Text:            text,
 			MessageTags:     messageTags,
 		},
-		imageURLs:       imageURLs,
-		quotedMessageID: event.Message.QuotedMessageID,
+		imageURLs:        imageURLs,
+		videoAttachments: messageVideos(event.Message.Tag, event.Message.MediaText, ""),
+		quotedMessageID:  event.Message.QuotedMessageID,
 		replyTarget: seaTalkReplyTarget{
 			isGroup:         true,
 			groupID:         event.GroupID,
@@ -228,6 +232,7 @@ func routeThreadMessage(req seatalk.EventRequest, event *seatalk.NewMessageRecei
 		event.Message.Tag,
 		textContent,
 		event.Message.Image.Content,
+		event.Message.MediaText,
 		event.Message.InteractiveMessage,
 	)
 	if !ok {
@@ -264,7 +269,7 @@ func routeThreadMessage(req seatalk.EventRequest, event *seatalk.NewMessageRecei
 		},
 		imageURLs:        imageURLs,
 		fileAttachments:  fileAttachmentsFromURL(event.Message.File.Content, event.Message.File.Filename),
-		videoAttachments: fileAttachmentsFromURL(event.Message.Video.Content, ""),
+		videoAttachments: messageVideos(event.Message.Tag, event.Message.MediaText, event.Message.Video.Content),
 		forwardedHistory: event.Message.CombinedForwardedChatHistory,
 		quotedMessageID:  event.Message.QuotedMessageID,
 		replyTarget:      target,
@@ -276,9 +281,12 @@ func normalizeMessageContent(
 	tag string,
 	textContent string,
 	imageURL string,
+	media *seatalk.MediaText,
 	interactiveMessage *seatalk.ThreadInteractiveMessage,
 ) (agent.MessageKind, string, []string, bool) {
 	switch tag {
+	case "media_text":
+		return normalizeMediaText(media)
 	case "text":
 		text := strings.TrimSpace(textContent)
 		if text == "" {
@@ -598,6 +606,16 @@ func normalizeForwardedMessageMap(message map[string]any) (forwardedMessageDraft
 		referenced.message.Kind = agent.MessageKindText
 		referenced.message.Text = text
 		return referenced, true
+	case "media_text":
+		var media seatalk.MediaText
+		data, err := json.Marshal(message["media_text"])
+		if err != nil || json.Unmarshal(data, &media) != nil {
+			return forwardedMessageDraft{}, false
+		}
+		var ok bool
+		referenced.message.Kind, referenced.message.Text, referenced.imageURLs, ok = normalizeMediaText(&media)
+		referenced.videoAttachments = messageVideos("media_text", &media, "")
+		return referenced, ok
 	case "image":
 		imageURL := extractForwardedImageURL(message["image"])
 		referenced.message.Kind = agent.MessageKindImage
@@ -824,4 +842,39 @@ func intValue(value any) int {
 	default:
 		return 0
 	}
+}
+
+func normalizeMediaText(media *seatalk.MediaText) (agent.MessageKind, string, []string, bool) {
+	if media == nil {
+		return "", "", nil, false
+	}
+	caption := media.Caption
+	text := expandMentionedText(strings.TrimSpace(cmp.Or(caption.PlainText, caption.Content)), caption.MentionedList)
+	var images []string
+	var hasVideo bool
+	for _, item := range media.MediaList {
+		if strings.TrimSpace(item.Content) == "" {
+			continue
+		}
+		switch item.Type {
+		case "image":
+			images = append(images, item.Content)
+		case "video":
+			hasVideo = true
+		}
+	}
+	return agent.MessageKindMixed, text, images, text != "" || len(images) > 0 || hasVideo
+}
+
+func messageVideos(tag string, media *seatalk.MediaText, single string) []seatalkFileAttachment {
+	if tag != "media_text" || media == nil {
+		return fileAttachmentsFromURL(single, "")
+	}
+	var videos []seatalkFileAttachment
+	for _, item := range media.MediaList {
+		if item.Type == "video" {
+			videos = append(videos, fileAttachmentsFromURL(item.Content, "")...)
+		}
+	}
+	return videos
 }
